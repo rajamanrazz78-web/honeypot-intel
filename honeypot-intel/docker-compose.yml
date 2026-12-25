@@ -1,0 +1,45 @@
+services:
+  web:
+    image: python:3.12-slim
+    command: python /app/honeypot.py --log /logs/honeypot.jsonl
+    volumes: ["./honeypot.py:/app/honeypot.py:ro", "./data/web:/logs"]
+    ports: ["80:8080"]
+    user: "65534:65534"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 128m
+    networks: [trapweb]
+    logging: &logs {options: {max-size: 5m, max-file: "3"}}
+    restart: unless-stopped
+  cowrie:
+    image: cowrie/cowrie:latest
+    volumes: ["cowrie-var:/cowrie/cowrie-git/var"]
+    ports: ["2222:2222"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+    networks: [trapssh]
+    logging: *logs
+    restart: unless-stopped
+  ingest:
+    build: .
+    command: python -u ingest.py
+    environment:
+      DB: /db/events.db
+      WEB_LOG: /web/honeypot.jsonl
+      SSH_LOG: /cowrie/log/cowrie/cowrie.json
+      GEO: /geo
+      TG_TOKEN: ${TG_TOKEN:-}
+      TG_CHAT: ${TG_CHAT:-}
+    volumes: ["./data/web:/web:ro", "cowrie-var:/cowrie:ro", "./data/db:/db", "./data/geo:/geo:ro"]
+    restart: unless-stopped
+  dashboard:
+    build: .
+    command: streamlit run dashboard.py --server.address 0.0.0.0
+    environment: {DB: /db/events.db}
+    volumes: ["./data/db:/db"]
+    ports: ["127.0.0.1:8501:8501"]
+    restart: unless-stopped
+networks: {trapweb: {}, trapssh: {}}
+volumes: {cowrie-var: {}}
